@@ -518,7 +518,7 @@ class EventOccurrence(BaseModel):
 
 ReminderKind = Literal["task", "habit", "goal", "event", "learning", "workout", "payment", "daily_review",
                        "weekly_review", "custom"]
-Channel = Literal["in_app", "browser", "web_push", "email"]
+Channel = Literal["in_app", "browser", "web_push", "email", "telegram"]
 
 
 class ReminderCreate(RRuleMixin, TZMixin):

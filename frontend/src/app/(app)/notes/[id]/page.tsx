@@ -1,5 +1,6 @@
 "use client";
 import {
+  HardDrive,
   Archive, ArrowLeft, Bold, CheckSquare, Columns2, Eye, Heading2, Italic, Link2, List, Pencil, Pin, Star, Trash2,
 } from "lucide-react";
 import Link from "next/link";
@@ -8,9 +9,9 @@ import * as React from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { FileList } from "@/components/files";
-import { Button, Card, ConfirmDialog, ErrorState, Field, Input, Segmented, Select, Skeleton } from "@/components/ui";
+import { Button, Card, ConfirmDialog, ErrorState, Field, Input, Segmented, Select, Skeleton, useToast } from "@/components/ui";
 import { useGet, useMut } from "@/hooks/use-api";
-import { del, patch } from "@/lib/api";
+import { del, patch, post } from "@/lib/api";
 import type { Book, Course, Goal, Habit, Note, Page, Project, Task } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -146,6 +147,7 @@ export default function NoteEditor() {
               <Button size="icon-sm" variant="ghost" onClick={() => upd({ is_pinned: !f.is_pinned })} aria-label={f.is_pinned ? "Открепить" : "Закрепить"} title="Закрепить"><Pin className={f.is_pinned ? "fill-accent text-accent" : ""} /></Button>
               <Button size="icon-sm" variant="ghost" onClick={() => upd({ is_favorite: !f.is_favorite })} aria-label="Избранное" title="Избранное"><Star className={f.is_favorite ? "fill-warning text-warning" : ""} /></Button>
               <Button size="icon-sm" variant="ghost" onClick={() => upd({ archived: !f.archived })} aria-label={f.archived ? "Вернуть из архива" : "В архив"} title="Архив"><Archive className={f.archived ? "text-accent" : ""} /></Button>
+              <DriveButton id={id} />
               <Button size="icon-sm" variant="ghost" onClick={() => setConfirm(true)} aria-label="Удалить" title="Удалить"><Trash2 /></Button>
             </div>
           </div>
@@ -192,4 +194,21 @@ export default function NoteEditor() {
       <ConfirmDialog open={confirm} onOpenChange={setConfirm} title="Удалить заметку?" onConfirm={() => remove.mutate()} loading={remove.isPending} />
     </div>
   );
+}
+
+/** Shown only when Google Drive access is granted (Integrations → Google Drive). */
+function DriveButton({ id }: { id: string }) {
+  const toast = useToast();
+  const cat = useGet<{ id: string; connected: boolean }[]>(["integrations", "catalog"], "/integrations/catalog");
+  const [busy, setBusy] = React.useState(false);
+  if (!cat.data?.find((e) => e.id === "google_drive")?.connected) return null;
+  const save = async () => {
+    setBusy(true);
+    try {
+      const r = await post<{ url: string | null }>(`/integrations/google/drive/notes/${id}`);
+      toast("Сохранено в Google Drive", "success");
+      if (r.url) window.open(r.url, "_blank", "noopener");
+    } catch (e) { toast((e as Error).message, "error"); } finally { setBusy(false); }
+  };
+  return <Button size="icon-sm" variant="ghost" onClick={save} disabled={busy} aria-label="В Google Drive" title="Сохранить в Google Drive"><HardDrive className={cn(busy && "animate-pulse")} /></Button>;
 }

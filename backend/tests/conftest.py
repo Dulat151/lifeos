@@ -1,7 +1,13 @@
 import os
 
 os.environ["ENVIRONMENT"] = "test"
-os.environ.setdefault("DATABASE_URL", "postgresql+psycopg://lifeos:lifeos@localhost:5432/lifeos_test")
+# Tests DROP and recreate the schema, so they only ever run against a database named *_test.
+# TEST_DATABASE_URL wins over DATABASE_URL (which inside docker compose points at the real database).
+os.environ["DATABASE_URL"] = os.environ.get("TEST_DATABASE_URL") or os.environ.get(
+    "DATABASE_URL", "postgresql+psycopg://lifeos:lifeos@localhost:5432/lifeos_test")
+if not os.environ["DATABASE_URL"].rsplit("/", 1)[-1].split("?")[0].endswith("_test"):
+    raise SystemExit("Refusing to run tests: DATABASE_URL must point at a database whose name ends with _test "
+                     "(set TEST_DATABASE_URL).")
 os.environ["SMTP_HOST"] = ""
 for _k in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY"):  # never hit real AI providers in tests
     os.environ[_k] = ""

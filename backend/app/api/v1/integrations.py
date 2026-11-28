@@ -1,6 +1,7 @@
 """Calendar integrations: Google Calendar (OAuth 2.0) and CalDAV (Apple iCloud and other servers), two-way sync.
 Without GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET the Google endpoints return 503 with an explanation —
 success is never simulated. Sync logic lives in app.services.calendar_sync."""
+import hmac
 import secrets
 from datetime import timedelta
 
@@ -13,7 +14,8 @@ from sqlalchemy import select
 from app.core.config import settings
 from app.core.deps import DB, CurrentUser
 from app.core.time import utcnow
-from app.models import ConnectedAccount
+from app.models import ConnectedAccount, Note, Task
+from app.services import connectors as cn
 from app.services.caldav import ICLOUD_URL, CalDAVClient, CalDAVError, check_url
 from app.services.calendar_sync import (
     SyncError,
@@ -24,7 +26,8 @@ from app.services.calendar_sync import (
 )
 
 router = APIRouter(prefix="/integrations", tags=["integrations"])
-SCOPE = "https://www.googleapis.com/auth/calendar.events openid email"
+SCOPE = ("https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/tasks "
+         "https://www.googleapis.com/auth/drive.file openid email")
 STATE_COOKIE = "lifeos_oauth_state"
 
 
@@ -69,34 +72,58 @@ CATALOG = [
     {"id": "apple_calendar", "name": "Apple iCloud Календарь", "category": "calendar", "status": "available",
      "description": "Двусторонняя синхронизация через CalDAV с паролем приложения Apple. Подходит и для "
                     "Fastmail, Nextcloud, Яндекса."},
+    {"id": "google_tasks", "name": "Google Tasks", "category": "tasks", "status": "available",
+     "description": "Задачи из Google Tasks появляются в LIFE OS, отметка «выполнено» синхронизируется в обе стороны."},
+    {"id": "google_drive", "name": "Google Drive", "category": "files", "status": "available",
+     "description": "Сохранение заметок в Google Drive как Google Документов. Доступ только к файлам, созданным LIFE OS."},
+    {"id": "telegram", "name": "Telegram", "category": "notifications", "status": "available",
+     "description": "Бот присылает напоминания и план на день; сообщение боту становится задачей или заметкой."},
+    {"id": "todoist", "name": "Todoist", "category": "tasks", "status": "available",
+     "description": "Импорт задач Todoist; выполнение синхронизируется в обе стороны."},
+    {"id": "microsoft", "name": "Microsoft To Do и Outlook", "category": "tasks", "status": "available",
+     "description": "Задачи Microsoft To Do (выполнение в обе стороны) и события календаря Outlook на 60 дней вперёд."},
+    {"id": "notion", "name": "Notion", "category": "notes", "status": "available",
+     "description": "Импорт страниц Notion, к которым вы дали доступ, в заметки (папка «Notion»)."},
+    {"id": "strava", "name": "Strava", "category": "health", "status": "available",
+     "description": "Тренировки из Strava автоматически попадают в «Фитнес» и приносят XP."},
+    {"id": "github", "name": "GitHub", "category": "productivity", "status": "available",
+     "description": "Ваш вклад на GitHub: коммиты за 30 дней, за год и текущая серия."},
     {"id": "google_keep", "name": "Google Keep", "category": "notes", "status": "import",
      "description": "Импорт заметок из архива Google Takeout. API Keep для личных аккаунтов Google не существует."},
     {"id": "apple_notes", "name": "Apple Notes", "category": "notes", "status": "import",
      "description": "Импорт заметок (скрипт экспорта для Mac или Markdown). У Apple Notes нет веб-API."},
-    {"id": "google_tasks", "name": "Google Tasks", "category": "tasks", "status": "planned",
-     "description": "Синхронизация задач с Google Tasks. Пока не реализовано."},
-    {"id": "google_drive", "name": "Google Drive", "category": "files", "status": "planned",
-     "description": "Прикрепление файлов из Google Drive к задачам и заметкам. Пока не реализовано."},
-    {"id": "notion", "name": "Notion", "category": "notes", "status": "planned",
-     "description": "Импорт страниц и баз Notion. Пока не реализовано."},
-    {"id": "todoist", "name": "Todoist", "category": "tasks", "status": "planned",
-     "description": "Импорт и синхронизация задач Todoist. Пока не реализовано."},
-    {"id": "telegram", "name": "Telegram", "category": "notifications", "status": "planned",
-     "description": "Напоминания и быстрые заметки через Telegram-бота. Пока не реализовано."},
 ]
 
 
 @router.get("/catalog")
 def catalog(db: DB, user: CurrentUser):
     state = list_integrations(db, user)
+    g = _account(db, user, "google")
     out = []
     for it in CATALOG:
-        connected, configured = False, True
-        if it["id"] == "google_calendar":
+        connected, configured, extra = False, True, {}
+        pid = it["id"]
+        if pid == "google_calendar":
             connected, configured = state["google"]["connected"], state["google"]["configured"]
-        elif it["id"] == "apple_calendar":
+        elif pid == "apple_calendar":
             connected = state["caldav"]["connected"]
-        out.append({**it, "connected": connected, "configured": configured})
+        elif pid in ("google_tasks", "google_drive"):
+            scope = cn.GTASKS_SCOPE if pid == "google_tasks" else cn.DRIVE_SCOPE
+            configured, connected = _google_configured(), cn.google_has(g, scope)
+            extra = {"needs_reconnect": bool(g) and not connected, "email": g.external_email if g else None}
+            if pid == "google_tasks" and g:
+                extra |= {"last_error": (g.meta or {}).get("tasks_error")}
+        elif pid == "telegram":
+            acc = _account(db, user, "telegram")
+            configured, connected = cn.telegram_configured(), bool(cn.telegram_chat(acc))
+            extra = {"email": acc.external_email if connected else None}
+        elif pid in cn.PROVIDERS:
+            acc = _account(db, user, pid)
+            configured, connected = cn.PROVIDERS[pid].configured, bool(acc)
+            if acc:
+                meta = acc.meta or {}
+                extra = {**_status(acc), "stats": meta.get("last_stats"), "github": meta.get("github")}
+        out.append({**it, "connected": connected, "configured": configured, **extra})
     return out
 
 
@@ -317,3 +344,253 @@ def caldav_disconnect(db: DB, user: CurrentUser):
         db.delete(acc)
         db.commit()
     return Response(status_code=204)
+
+
+# ---------------------------------------------------------------- Google Tasks / Drive (same Google account)
+
+def _google_with(db, user, scope: str, name: str) -> ConnectedAccount:
+    _require_google()
+    acc = _account(db, user, "google")
+    if not acc:
+        raise HTTPException(409, "Сначала подключите Google")
+    if not cn.google_has(acc, scope):
+        raise HTTPException(409, f"Нет доступа к {name} — нажмите «Переподключить Google»")
+    return acc
+
+
+@router.post("/google/tasks/sync")
+def google_tasks_sync(db: DB, user: CurrentUser):
+    acc = _google_with(db, user, cn.GTASKS_SCOPE, "Google Tasks")
+    try:
+        stats = cn.sync_google_tasks(db, user, acc)
+    except SyncError as e:
+        db.rollback()
+        raise HTTPException(401 if e.reconnect else 502, str(e)) from None
+    acc.meta = {**(acc.meta or {}), "tasks_error": None}
+    db.commit()
+    return stats
+
+
+@router.post("/google/drive/notes/{note_id}")
+def google_drive_export(note_id: str, db: DB, user: CurrentUser):
+    acc = _google_with(db, user, cn.DRIVE_SCOPE, "Google Drive")
+    note = db.scalar(select(Note).where(Note.id == _uuid(note_id), Note.user_id == user.id, Note.deleted_at.is_(None)))
+    if not note:
+        raise HTTPException(404, "Заметка не найдена")
+    try:
+        f = cn.drive_export_note(acc, note)
+    except SyncError as e:
+        raise HTTPException(401 if e.reconnect else 502, str(e)) from None
+    db.commit()  # token may have been refreshed
+    return {"id": f.get("id"), "url": f.get("webViewLink")}
+
+
+def _uuid(v: str):
+    import uuid
+
+    try:
+        return uuid.UUID(v)
+    except ValueError:
+        raise HTTPException(404, "Не найдено") from None
+
+
+# ---------------------------------------------------------------- generic OAuth connectors
+
+def _provider(pid: str) -> cn.Provider:
+    p = cn.PROVIDERS.get(pid)
+    if not p:
+        raise HTTPException(404, "Неизвестная интеграция")
+    if not p.configured:
+        up = pid.upper()
+        raise HTTPException(503, f"Интеграция {p.name} не настроена: задайте {up}_CLIENT_ID и {up}_CLIENT_SECRET")
+    return p
+
+
+@router.get("/oauth/{pid}/connect")
+def oauth_connect(pid: str, user: CurrentUser):
+    p = _provider(pid)
+    state = f"{user.id}.{secrets.token_urlsafe(24)}"
+    resp = Response(content=f'{{"url": "{cn.auth_url(p, state)}"}}', media_type="application/json")
+    resp.set_cookie(STATE_COOKIE, state, httponly=True, max_age=600, samesite="lax", secure=settings.cookie_secure)
+    return resp
+
+
+@router.get("/oauth/{pid}/callback")
+def oauth_callback(pid: str, request: Request, db: DB, user: CurrentUser, code: str = "", state: str = "",
+                   error: str = ""):
+    p = _provider(pid)
+    back = f"{settings.frontend_url}/integrations"
+    if error or not code:
+        return RedirectResponse(f"{back}?{pid}=denied")
+    if not state or state != request.cookies.get(STATE_COOKIE) or not state.startswith(str(user.id)):
+        raise HTTPException(400, "Неверный state OAuth")
+    acc = _account(db, user, pid)
+    if not acc:
+        acc = ConnectedAccount(user_id=user.id, provider=pid, access_token_enc="", meta={})
+        db.add(acc)
+    try:
+        tok = cn.exchange_code(p, acc, code)
+    except SyncError as e:
+        db.rollback()
+        raise HTTPException(502, str(e)) from None
+    acc.external_email = cn.account_email(p, tok)[:320]
+    acc.meta = {**(acc.meta or {}), "last_error": None}
+    db.commit()
+    try:
+        cn.sync_connector(db, acc)
+        db.commit()
+    except Exception as e:  # noqa: BLE001 - connection succeeded; the error is shown on the card
+        db.rollback()
+        acc = _account(db, user, pid)
+        acc.meta = {**(acc.meta or {}), "last_error": str(e)[:300]}
+        db.commit()
+    resp = RedirectResponse(f"{back}?{pid}=connected")
+    resp.delete_cookie(STATE_COOKIE)
+    return resp
+
+
+@router.post("/oauth/{pid}/sync")
+def oauth_sync(pid: str, db: DB, user: CurrentUser):
+    _provider(pid)
+    acc = _account(db, user, pid)
+    if not acc:
+        raise HTTPException(404, "Интеграция не подключена")
+    try:
+        stats = cn.sync_connector(db, acc)
+    except SyncError as e:
+        db.rollback()
+        acc = _account(db, user, pid)
+        acc.meta = {**(acc.meta or {}), "last_error": str(e)}
+        db.commit()
+        raise HTTPException(401 if e.reconnect else 502, str(e)) from None
+    db.commit()
+    return stats
+
+
+@router.delete("/oauth/{pid}", status_code=204)
+def oauth_disconnect(pid: str, db: DB, user: CurrentUser):
+    acc = _account(db, user, pid)
+    if acc:
+        db.delete(acc)  # imported tasks / notes / workouts stay; they are the user's data now
+        db.commit()
+    return Response(status_code=204)
+
+
+# ---------------------------------------------------------------- Telegram bot
+
+@router.post("/telegram/connect")
+def telegram_connect(db: DB, user: CurrentUser):
+    if not cn.telegram_configured():
+        raise HTTPException(503, "Telegram-бот не настроен: задайте TELEGRAM_BOT_TOKEN и TELEGRAM_BOT_USERNAME")
+    try:
+        cn.ensure_webhook()
+    except SyncError as e:
+        raise HTTPException(502, str(e)) from None
+    token = secrets.token_urlsafe(24)
+    acc = _account(db, user, "telegram")
+    if not acc:
+        acc = ConnectedAccount(user_id=user.id, provider="telegram", access_token_enc="", meta={})
+        db.add(acc)
+    acc.meta = {**(acc.meta or {}), "link": cn.link_hash(token), "link_expires": (utcnow() + timedelta(minutes=15)).isoformat()}
+    db.commit()
+    return {"url": f"https://t.me/{settings.telegram_bot_username.lstrip('@')}?start={token}"}
+
+
+@router.post("/telegram/test")
+def telegram_test(db: DB, user: CurrentUser):
+    chat = cn.telegram_chat(_account(db, user, "telegram"))
+    if not chat:
+        raise HTTPException(409, "Telegram не подключён")
+    try:
+        cn.telegram_send(chat, "✅ LIFE OS: тестовое уведомление. Всё работает!")
+    except SyncError as e:
+        raise HTTPException(502, str(e)) from None
+    return {"ok": True}
+
+
+@router.delete("/telegram", status_code=204)
+def telegram_disconnect(db: DB, user: CurrentUser):
+    acc = _account(db, user, "telegram")
+    if acc:
+        db.delete(acc)
+        db.commit()
+    return Response(status_code=204)
+
+
+TG_HELP = ("Я бот LIFE OS.\n\n"
+           "• Просто напишите текст — создам задачу\n"
+           "• /note текст — создам заметку\n"
+           "• /today — задачи на сегодня\n"
+           "• /help — эта справка\n\n"
+           "Сюда же приходят напоминания, если выбрать канал «Telegram».")
+
+
+@router.post("/telegram/webhook", include_in_schema=False)
+async def telegram_webhook(request: Request, db: DB):
+    if not cn.telegram_configured() or not hmac.compare_digest(
+            request.headers.get("x-telegram-bot-api-secret-token", ""), cn.telegram_secret()):
+        raise HTTPException(403, "forbidden")
+    upd = await request.json()
+    msg = upd.get("message") or {}
+    chat_id, text = str((msg.get("chat") or {}).get("id") or ""), (msg.get("text") or "").strip()
+    if not chat_id or not text:
+        return {"ok": True}
+    try:
+        reply = _telegram_handle(db, msg, chat_id, text)
+        db.commit()
+    except Exception:  # noqa: BLE001 - always answer 200 so Telegram does not retry forever
+        db.rollback()
+        reply = "Не получилось обработать сообщение, попробуйте ещё раз."
+    if reply:
+        try:
+            cn.telegram_send(chat_id, reply)
+        except SyncError:
+            pass
+    return {"ok": True}
+
+
+def _telegram_handle(db, msg: dict, chat_id: str, text: str) -> str | None:
+    from app.models import User
+
+    if text.startswith("/start"):
+        token = text.split(maxsplit=1)[1] if " " in text else ""
+        acc = token and db.scalar(select(ConnectedAccount).where(
+            ConnectedAccount.provider == "telegram", ConnectedAccount.meta["link"].as_string() == cn.link_hash(token)))
+        if not acc:
+            return "Ссылка недействительна. Откройте LIFE OS → Интеграции → Telegram и нажмите «Подключить»."
+        meta = acc.meta or {}
+        if meta.get("link_expires", "") < utcnow().isoformat():
+            return "Ссылка устарела. Нажмите «Подключить» в LIFE OS ещё раз."
+        who = (msg.get("from") or {}).get("username") or (msg.get("chat") or {}).get("first_name") or "Telegram"
+        acc.meta = {**meta, "chat_id": chat_id, "link": None, "link_expires": None}
+        acc.external_email = f"@{who}" if (msg.get("from") or {}).get("username") else who
+        return "✅ Telegram подключён к LIFE OS.\n\n" + TG_HELP
+    acc = db.scalar(select(ConnectedAccount).where(ConnectedAccount.provider == "telegram",
+                                                   ConnectedAccount.meta["chat_id"].as_string() == chat_id))
+    if not acc:
+        return "Этот чат не подключён. Откройте LIFE OS → Интеграции → Telegram → «Подключить»."
+    user = db.get(User, acc.user_id)
+    if text in ("/help", "/start"):
+        return TG_HELP
+    if text.startswith("/today"):
+        from datetime import datetime, time
+
+        from app.core.time import local_today, user_tz
+
+        end = datetime.combine(local_today(user) + timedelta(days=1), time.min, tzinfo=user_tz(user))
+        tasks = db.scalars(select(Task).where(Task.user_id == user.id, Task.archived.is_(False), Task.status != "done",
+                                              Task.due_at < end).order_by(Task.due_at).limit(15)).all()
+        if not tasks:
+            return "На сегодня задач нет 🎉"
+        return "Задачи на сегодня:\n" + "\n".join(f"• {t.title}" for t in tasks)
+    if text.startswith("/note"):
+        body = text[5:].strip()
+        if not body:
+            return "Напишите текст после /note"
+        title = body.splitlines()[0][:120]
+        db.add(Note(user_id=user.id, title=title, content=body, category="telegram"))
+        return f"📝 Заметка сохранена: {title}"
+    if text.startswith("/"):
+        return TG_HELP
+    db.add(Task(user_id=user.id, title=text[:300], category="telegram"))
+    return f"✅ Задача добавлена: {text[:300]}"

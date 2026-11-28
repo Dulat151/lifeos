@@ -5,6 +5,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import * as React from "react";
+import { Illustration } from "@/components/illustrations";
 import { BarsChart } from "@/components/charts";
 import { useI18n, useMe } from "@/components/providers";
 import { useQuickCreate } from "@/components/quick-create";
@@ -79,13 +80,17 @@ export default function DashboardPage() {
     <div className="space-y-5">
       {/* ------------------------------------------------ hero */}
       <section className="grid gap-4 lg:grid-cols-[1fr_auto]">
-        <div className="flex flex-col justify-end">
+        <div className="relative flex flex-col justify-end overflow-hidden rounded-[var(--radius-card)] border border-border bg-surface p-5 sm:p-6"
+          style={{ backgroundImage: "radial-gradient(120% 140% at 100% 0%, var(--accent-soft), transparent 60%)" }}>
+          <Illustration name={new Date().getHours() < 12 ? "sunrise" : "summit"} className="pointer-events-none absolute -right-6 top-1/2 hidden w-64 -translate-y-1/2 opacity-90 [mask-image:linear-gradient(to_left,black_55%,transparent)] md:block xl:w-72" />
+          <div className="relative md:pr-56 xl:pr-64">
           <p className="text-sm text-muted first-letter:uppercase">{new Date(d.date + "T12:00:00").toLocaleDateString(locale, { weekday: "long", day: "numeric", month: "long" })}</p>
           <h1 className="mt-1 text-[26px] font-semibold leading-tight tracking-tight sm:text-3xl">{greeting()}, {d.user.name || "друг"}</h1>
           <p className="mt-1.5 text-sm text-muted">{todayLine.length ? `Сегодня: ${todayLine.join(" · ")}` : "На сегодня всё спокойно — хорошее время для цели или обучения."}</p>
           <div className="mt-4 flex flex-wrap gap-2">
             <Button size="sm" variant="soft" onClick={() => setStartOpen(true)}><Sun />Начать день</Button>
             <Button size="sm" variant="ghost" onClick={() => setEndOpen(true)}><Sunset />Завершить день</Button>
+          </div>
           </div>
         </div>
         <div className="grid grid-cols-3 gap-3 sm:min-w-[440px]">

@@ -92,6 +92,7 @@ class Task(UUIDPk, Timestamps, SoftDelete, Owned, Base):
     is_template: Mapped[bool] = mapped_column(Boolean, default=False)
     archived: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    external_uid: Mapped[str | None] = mapped_column(String(200), index=True)  # e.g. todoist:123
     checklist: Mapped[list["TaskChecklistItem"]] = relationship(
         cascade="all, delete-orphan", order_by="TaskChecklistItem.position"
     )

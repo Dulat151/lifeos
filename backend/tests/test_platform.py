@@ -324,6 +324,6 @@ def test_google_calendar_selection(client, monkeypatch):
     assert len(g.cals["team@group.calendar.google.com"]) == 2
 
     cat = {c["id"]: c for c in client.get("/api/v1/integrations/catalog").json()}
-    assert cat["google_calendar"]["connected"] and cat["notion"]["status"] == "planned"
+    assert cat["google_calendar"]["connected"] and cat["notion"]["configured"] is False
     assert not cat["notion"]["connected"]
 

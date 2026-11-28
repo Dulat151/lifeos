@@ -63,6 +63,10 @@ def _on_status_change(db, user, t: Task, old: str):
     elif old == "done" and t.status != "done":
         t.completed_at = None
         gm.revoke(db, user, "task_done", "task", t.id)
+    if t.external_uid and (t.status == "done") != (old == "done"):
+        from app.services.connectors import push_task_status
+
+        push_task_status(db, user, t)  # mirror to Todoist / Google Tasks / Microsoft To Do (best effort)
 
 
 def _spawn_next(db, user, t: Task):

@@ -12,5 +12,7 @@ celery_app.conf.update(
         "generate-recurring-payments": {"task": "app.workers.tasks.run_subscription_cycle", "schedule": 3600.0},
         "sync-calendars": {"task": "app.workers.tasks.run_calendar_sync",
                            "schedule": max(1, settings.calendar_sync_minutes) * 60.0},
+        "sync-connectors": {"task": "app.workers.tasks.run_connectors_sync",
+                            "schedule": max(5, settings.connectors_sync_minutes) * 60.0},
     },
 )

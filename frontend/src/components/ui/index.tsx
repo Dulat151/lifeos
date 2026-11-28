@@ -6,6 +6,7 @@ import { Slot } from "@radix-ui/react-slot";
 import { cva, type VariantProps } from "class-variance-authority";
 import { AlertTriangle, CheckCircle2, Info, Loader2, Sparkles, X, XCircle } from "lucide-react";
 import * as React from "react";
+import { Illustration } from "@/components/illustrations";
 import { cn } from "@/lib/utils";
 
 /* ---------------------------------------------------------------- Button */
@@ -210,7 +211,12 @@ export function LoadingList({ rows = 4 }: { rows?: number }) {
 export function EmptyState({ title, text, action, icon, compact }: { title: string; text?: string; action?: React.ReactNode; icon?: React.ReactNode; compact?: boolean }) {
   return (
     <div className={cn("flex flex-col items-center justify-center gap-2 rounded-[var(--radius-card)] border border-dashed border-border-strong/70 text-center", compact ? "px-4 py-6" : "px-6 py-12")}>
-      <div className="mb-1 grid size-11 place-items-center rounded-2xl bg-accent-softer text-accent [&_svg]:size-5">{icon ?? <Sparkles />}</div>
+      {compact ? <div className="mb-1 grid size-11 place-items-center rounded-2xl bg-accent-softer text-accent [&_svg]:size-5">{icon ?? <Sparkles />}</div> : (
+        <div className="relative mb-1 w-44">
+          <Illustration name="empty" />
+          <div className="absolute left-1/2 top-[52%] grid size-9 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-xl bg-accent text-accent-fg shadow-lg [&_svg]:size-4">{icon ?? <Sparkles />}</div>
+        </div>
+      )}
       <p className="font-medium">{title}</p>
       {text && <p className="max-w-sm text-sm text-muted">{text}</p>}
       {action && <div className="mt-2">{action}</div>}

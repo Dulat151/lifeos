@@ -15,7 +15,7 @@ import type { Reminder, Settings } from "@/lib/types";
 import { cn, fmtDateTime } from "@/lib/utils";
 
 const AI_CTX: Record<string, string> = { goals: "Цели", tasks: "Задачи", habits: "Привычки", calendar: "Календарь", learning: "Обучение", journal: "Дневник", finance: "Финансы", health: "Здоровье" };
-const CH: Record<string, string> = { in_app: "В приложении", browser: "Уведомления браузера", web_push: "Web Push (когда сайт закрыт)", email: "Email" };
+const CH: Record<string, string> = { in_app: "В приложении", browser: "Уведомления браузера", web_push: "Web Push (когда сайт закрыт)", email: "Email", telegram: "Telegram" };
 
 const SECTIONS = [
   { id: "profile", label: "Профиль", icon: User },

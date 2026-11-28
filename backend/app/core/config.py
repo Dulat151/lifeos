@@ -60,6 +60,23 @@ class Settings(BaseSettings):
     google_client_secret: str = ""
     google_redirect_uri: str = ""  # default: {frontend_url}/api/v1/integrations/google/callback
 
+    # Other OAuth connectors (each works once its client id/secret is set; redirect URI:
+    # {frontend_url}/api/v1/integrations/oauth/<provider>/callback)
+    todoist_client_id: str = ""
+    todoist_client_secret: str = ""
+    notion_client_id: str = ""
+    notion_client_secret: str = ""
+    strava_client_id: str = ""
+    strava_client_secret: str = ""
+    github_client_id: str = ""
+    github_client_secret: str = ""
+    microsoft_client_id: str = ""
+    microsoft_client_secret: str = ""
+    # Telegram bot (token from @BotFather; username without @)
+    telegram_bot_token: str = ""
+    telegram_bot_username: str = ""
+    connectors_sync_minutes: int = 30
+
     # CalDAV (iCloud and others). Private/loopback hosts are refused unless explicitly allowed (SSRF guard)
     caldav_allow_private_hosts: bool = False
     calendar_sync_minutes: int = 15

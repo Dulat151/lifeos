@@ -28,7 +28,7 @@ from app.services.recurrence import next_after
 
 log = logging.getLogger("lifeos.reminders")
 MAX_ATTEMPTS = 5
-CHANNELS = ("in_app", "browser", "web_push", "email")
+CHANNELS = ("in_app", "browser", "web_push", "email", "telegram")
 
 
 def _parse_hhmm(v: str | None) -> time | None:
@@ -118,6 +118,16 @@ def _send(db: Session, d: NotificationDelivery, n: Notification) -> None:
     user = db.get(User, d.user_id)
     if d.channel == "email":
         send_email(user.email, n.title, f"{n.body}\n\n{settings.frontend_url}{n.link or ''}")
+        return
+    if d.channel == "telegram":
+        from app.models import ConnectedAccount
+        from app.services.connectors import telegram_chat, telegram_configured, telegram_send
+
+        acc = db.scalar(select(ConnectedAccount).where(ConnectedAccount.user_id == d.user_id,
+                                                       ConnectedAccount.provider == "telegram"))
+        if not telegram_configured() or not telegram_chat(acc):
+            raise EmailNotConfigured("Telegram не подключён")
+        telegram_send(telegram_chat(acc), f"🔔 {n.title}\n{n.body or ''}".strip())
         return
     if d.channel == "web_push":
         if not settings.vapid_private_key:

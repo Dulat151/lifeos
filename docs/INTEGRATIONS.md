@@ -72,6 +72,28 @@ then `GEMINI_API_KEY`. Set `AI_PROVIDER=gemini` (or `anthropic`/`openai`) to for
 Gemini keys from Google AI Studio work directly; keys that only work in Vertex AI express mode are retried
 there automatically. `GEMINI_MODEL` defaults to `gemini-flash-latest`.
 
+## Other connectors (one-click OAuth)
+
+Each service starts working as soon as the server admin registers an app with that service once and sets two
+variables (locally in `.env`, on Render under **Environment**). Users then just press **Подключить** and confirm
+access on the service's own page — they never type passwords. Without the variables the card honestly shows
+"Нужна настройка сервера". Redirect URI for every provider:
+`https://<your-site>/api/v1/integrations/oauth/<provider>/callback`.
+
+| Service | Where to register | Variables | What it does |
+|---|---|---|---|
+| Google Tasks, Google Drive | same Google Cloud app as Calendar; enable **Google Tasks API** and **Google Drive API** | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Tasks import + completion both ways; save a note as a Google Doc (`drive.file`: only files LIFE OS creates). Users who connected Google before must press **Переподключить Google** once. |
+| Todoist | developer.todoist.com → App Management | `TODOIST_CLIENT_ID`, `TODOIST_CLIENT_SECRET` | Active tasks import; done in either app is mirrored. |
+| Microsoft To Do + Outlook | portal.azure.com → App registrations (accounts in any org + personal), Web redirect URI, API permissions `Tasks.ReadWrite`, `Calendars.Read`, `User.Read`, `offline_access` | `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET` | To Do tasks (done both ways) + Outlook events for the next 60 days (read-only). |
+| Notion | notion.so/my-integrations → New integration → **Public** | `NOTION_CLIENT_ID`, `NOTION_CLIENT_SECRET` | Pages the user shares during consent are imported into the «Notion» folder and refreshed when edited. |
+| Strava | strava.com/settings/api (Authorization Callback Domain = your site's host) | `STRAVA_CLIENT_ID`, `STRAVA_CLIENT_SECRET` | Activities become workouts in Фитнес (+XP). |
+| GitHub | github.com/settings/developers → OAuth App | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | Contributions for 30 days / year and current streak on the card. |
+| Telegram | @BotFather → `/newbot` | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME` | Connect = open a one-time t.me link and press Start. Text → task, `/note` → note, `/today` → today's tasks; reminders with the «Telegram» channel arrive in the chat. The webhook is set automatically and verified with a secret header. |
+
+Background sync runs every `CONNECTORS_SYNC_MINUTES` (default 30) in Celery beat; each card also has a
+**Синхронизировать** button. Disconnecting removes the token only — imported tasks, notes and workouts stay.
+Services without a public API (Apple Health, Google Fit — shut down, Duolingo, Goodreads, banks) are not offered.
+
 ## Integrations page and adding a service
 
 `/integrations` renders the server-side registry `CATALOG` in `backend/app/api/v1/integrations.py`.

@@ -9,7 +9,7 @@ import type { Delivery, Reminder } from "@/lib/types";
 import { fmtDateTime, isoToLocalInput } from "@/lib/utils";
 
 const KINDS: Record<string, string> = { task: "Задача", habit: "Привычка", goal: "Цель", event: "Событие", learning: "Обучение", workout: "Тренировка", payment: "Платёж", daily_review: "Дневной обзор", weekly_review: "Недельный обзор", custom: "Своё" };
-const CH: Record<string, string> = { in_app: "В приложении", browser: "Браузер", web_push: "Web Push", email: "Email" };
+const CH: Record<string, string> = { in_app: "В приложении", browser: "Браузер", web_push: "Web Push", email: "Email", telegram: "Telegram" };
 const RECUR = [["", "Однократно"], ["FREQ=DAILY", "Ежедневно"], ["FREQ=WEEKLY", "Еженедельно"], ["FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR", "По будням"], ["FREQ=MONTHLY", "Ежемесячно"]];
 
 export default function RemindersPage() {

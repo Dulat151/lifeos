@@ -37,6 +37,7 @@ class Workout(UUIDPk, Timestamps, Owned, Base):
     duration_minutes: Mapped[int] = mapped_column(Integer, default=0)
     is_rest_day: Mapped[bool] = mapped_column(Boolean, default=False)
     notes: Mapped[str] = mapped_column(Text, default="")
+    external_uid: Mapped[str | None] = mapped_column(String(200), index=True)  # e.g. strava:123
 
 
 class WorkoutSet(UUIDPk, Timestamps, Owned, Base):
@@ -154,6 +155,7 @@ class Note(UUIDPk, Timestamps, SoftDelete, Owned, Base):
     course_id: Mapped[uuid.UUID | None] = fk("courses.id")
     book_id: Mapped[uuid.UUID | None] = fk("books.id")
     task_id: Mapped[uuid.UUID | None] = fk("tasks.id")
+    external_uid: Mapped[str | None] = mapped_column(String(200), index=True)  # e.g. notion:<page id>
 
 
 class NoteLink(Base):

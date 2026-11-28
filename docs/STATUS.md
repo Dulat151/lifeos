@@ -67,7 +67,7 @@ checklists / split view, calendar done-marks and category colours, habit calenda
 streaks with restore, shop, achievements, XP history), progress page with weekly report, integrations page with
 honest statuses, sectioned settings with real switches (incl. daily/weekly review reminders).
 
-Not done / limits: Google Tasks, Google Drive, Notion, Todoist, Telegram are listed as planned (not implemented).
+Connectors: Google Tasks, Google Drive, Todoist, Microsoft To Do + Outlook, Notion, Strava, GitHub and a Telegram bot are implemented (tested with mocked APIs; each needs its OAuth app registered by the admin).
 Google Calendar was tested with mocked Google API responses only (needs OAuth credentials to test live).
 New screens are in Russian; Kazakh/English cover navigation and common UI only. Drag-and-drop in the calendar
 moves events by hour slots (no resize). Recurring tasks are not shown as calendar occurrences.
