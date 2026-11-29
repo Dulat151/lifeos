@@ -9,6 +9,7 @@ import { Illustration } from "@/components/illustrations";
 import { BarsChart } from "@/components/charts";
 import { useI18n, useMe } from "@/components/providers";
 import { useQuickCreate } from "@/components/quick-create";
+import { SmartAdd } from "@/components/smart-add";
 import {
   Badge, Button, Card, CardBody, CardHeader, Dialog, ErrorState, Field, Input, Progress, ProgressRing, Segmented, Select, Skeleton, Stat, Textarea, useToast,
 } from "@/components/ui";
@@ -107,6 +108,8 @@ export default function DashboardPage() {
           </HeroTile>
         </div>
       </section>
+
+      <SmartAdd />
 
       {gamification && d.streak_restore.missed_yesterday && (d.streak_restore.free_available || d.streak_restore.freezes > 0) && (
         <Card className="flex flex-wrap items-center gap-3 border-info/30 bg-info/5 p-4">

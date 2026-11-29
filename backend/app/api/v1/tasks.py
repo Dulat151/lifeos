@@ -95,6 +95,9 @@ def list_tasks(
     sort: str = Query("smart", pattern="^(smart|due|priority|created|title|position)$"),
     limit: int = Query(200, ge=1, le=1000), offset: int = Query(0, ge=0),
 ):
+    from app.services.tasks_auto import rollover
+
+    rollover(db, user)
     stmt = select(Task).where(Task.user_id == user.id, Task.deleted_at.is_(None))
     tz = user_tz(user)
     now_local = datetime.now(tz)

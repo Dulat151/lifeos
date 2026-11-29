@@ -7,7 +7,7 @@ export interface Settings {
   ai_enabled: boolean; ai_context: Record<string, boolean>; social_enabled: boolean; gamification_enabled: boolean;
   reading_goal_yearly: number; categories: Record<string, unknown>;
   cosmetics: { accent?: string; accent_item?: string; badge?: string; badge_value?: string; frame?: string; frame_value?: string };
-  preferences: { calendar_view?: "month" | "week" | "day" | "agenda"; xp_animations?: boolean; show_quests?: boolean; default_note_template?: string; start_page?: string };
+  preferences: { calendar_view?: "month" | "week" | "day" | "agenda"; xp_animations?: boolean; show_quests?: boolean; default_note_template?: string; start_page?: string; auto_rollover?: boolean };
 }
 export interface Me { id: UUID; email: string; email_verified: boolean; created_at: string; profile: Profile; settings: Settings }
 export interface Page<T> { items: T[]; total: number }
@@ -35,7 +35,7 @@ export interface Habit {
   id: UUID; title: string; description: string; category: string | null; icon: string; color: string; kind: "boolean" | "numeric" | "duration";
   frequency: "daily" | "weekly" | "selected_days" | "monthly" | "custom"; schedule: { weekdays?: number[]; times_per_period?: number; interval_days?: number };
   target: number; unit: string | null; allow_multiple_per_day: boolean; reminder_time: string | null; start_date: string; end_date: string | null;
-  is_active: boolean; goal_id: UUID | null; today_value: number; today_status: string | null; scheduled_today: boolean; current_streak: number;
+  is_active: boolean; goal_id: UUID | null; auto_source?: string | null; today_value: number; today_status: string | null; scheduled_today: boolean; current_streak: number;
 }
 export interface HabitStats { current_streak: number; best_streak: number; completion_rate: number; weekly_completion: number; monthly_completion: number; yearly_completion: number; missed: number; total_completions: number }
 export interface Occurrence { event_id: UUID; title: string; starts_at: string; ends_at: string; all_day: boolean; color: string; category: string; is_recurring: boolean; is_time_block: boolean; task_id: UUID | null; goal_id: UUID | null; habit_id: UUID | null; project_id: UUID | null; done: boolean; external_source: string | null }

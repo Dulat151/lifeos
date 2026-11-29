@@ -29,12 +29,22 @@ export default function AIPage() {
   const send = useMut((m: string) => post<{ conversation_id: string }>("/ai/chat", { message: m, mode, conversation_id: cid }), {
     invalidate: [["ai"]], onSuccess: (r) => { setCid(r.conversation_id); setPending(null); setError(""); },
   });
-  React.useEffect(() => { if (send.error) { setError(send.error instanceof ApiError ? send.error.message : "Ошибка"); setPending(null); } }, [send.error]);
+  const failed = React.useRef("");
+  React.useEffect(() => {
+    if (!send.error) return;
+    const e = send.error;
+    const msg = e instanceof ApiError && e.status < 500 ? e.message
+      : e instanceof ApiError && e.message && !/^(Internal Server Error|Ошибка)$/i.test(e.message) ? e.message
+      : "ИИ не ответил вовремя: серверы Gemini перегружены. Нажмите «Повторить».";
+    setError(msg); setPending(null);
+    // keep the question so nothing has to be retyped
+    setText((t) => t || failed.current);
+  }, [send.error]);
   const confirm = useMut((id: string) => post(`/ai/actions/${id}/confirm`), { invalidate: [["ai"], ["tasks"], ["habits"], ["goals"], ["calendar"], ["learning"], ["flashcards"]], success: "Действие выполнено" });
   const reject = useMut((id: string) => post(`/ai/actions/${id}/reject`), { invalidate: [["ai"]] });
   const remove = useMut((id: string) => del(`/ai/conversations/${id}`), { invalidate: [["ai"]], onSuccess: () => setCid(null) });
   React.useEffect(() => { bottom.current?.scrollIntoView({ behavior: "smooth" }); }, [conv.data, pending]);
-  const submit = () => { const m = text.trim(); if (!m || send.isPending) return; setPending(m); setText(""); send.mutate(m); };
+  const submit = (again?: string) => { const m = (again ?? text).trim(); if (!m || send.isPending) return; failed.current = m; setError(""); setPending(m); setText(""); send.mutate(m); };
   const s = status.data;
   return (
     <div>
@@ -67,7 +77,7 @@ export default function AIPage() {
                 </div>))}</>
             )}</QueryState>}
             {pending && <><div className="ml-auto max-w-[85%] rounded-xl bg-accent px-3.5 py-2.5 text-sm text-accent-fg">{pending}</div><div className="text-sm text-muted">AI думает…</div></>}
-            {error && <p className="text-sm text-danger" role="alert">{error}</p>}
+            {error && <div className="flex flex-wrap items-center gap-2 rounded-lg border border-danger/30 bg-danger/5 p-3 text-sm text-danger" role="alert"><span className="flex-1">{error}</span><Button size="sm" variant="outline" onClick={() => submit(failed.current)} disabled={send.isPending}>Повторить</Button></div>}
             <div ref={bottom} />
           </div>
           <div className="border-t border-border p-3">
@@ -75,7 +85,7 @@ export default function AIPage() {
             <div className="flex gap-2">
               <Textarea className="min-h-11" rows={2} value={text} onChange={(e) => setText(e.target.value)} placeholder="Например: «Разбей цель выучить английский до B2 на этапы»"
                 onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submit(); } }} disabled={!s?.enabled} />
-              <Button onClick={submit} loading={send.isPending} disabled={!s?.enabled || !text.trim()} aria-label="Отправить"><Send /></Button>
+              <Button onClick={() => submit()} loading={send.isPending} disabled={!s?.enabled || !text.trim()} aria-label="Отправить"><Send /></Button>
             </div>
           </div>
         </Card>

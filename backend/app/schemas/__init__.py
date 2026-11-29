@@ -387,6 +387,8 @@ class HabitCreate(BaseModel):
     end_date: date | None = None
     is_active: bool = True
     goal_id: uuid.UUID | None = None
+    auto_source: Literal["reading", "workout", "focus", "learning", "flashcards", "journal", "github", "sleep",
+                         "water", "walking"] | None = None
 
     @field_validator("schedule")
     @classmethod
@@ -422,6 +424,7 @@ class HabitRead(Read):
     end_date: date | None
     is_active: bool
     goal_id: uuid.UUID | None
+    auto_source: str | None = None
     today_value: float = 0
     today_status: str | None = None
     scheduled_today: bool = True

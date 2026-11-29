@@ -5,6 +5,8 @@ const backend = process.env.BACKEND_URL || "http://localhost:8000";
 const nextConfig: NextConfig = {
   output: "standalone",
   poweredByHeader: false,
+  // The default 30 s proxy timeout cut off slow AI answers (Gemini often needs 20-60 s): allow 2 minutes.
+  experimental: { proxyTimeout: 120_000 },
   // Same-origin API: the browser talks to /api/* on the frontend host, Next proxies to FastAPI.
   // This keeps auth cookies first-party (httpOnly, SameSite=Lax) and enables the CSRF double-submit cookie.
   // Old sections merged into /rewards (quests, streaks, shop, achievements, XP history)

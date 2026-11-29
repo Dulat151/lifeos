@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import * as React from "react";
 import { useI18n } from "@/components/providers";
 import { CREATE_KINDS, type CreateKind, useQuickCreate } from "@/components/quick-create";
+import { QUICK_META, useQuickCommit, useQuickPreview } from "@/components/smart-add";
 import { Kbd, useToast } from "@/components/ui";
 import { useGet } from "@/hooks/use-api";
 import { post } from "@/lib/api";
@@ -53,6 +54,8 @@ function Palette({ onClose }: { onClose: () => void }) {
   React.useEffect(() => { const id = setTimeout(() => setDebounced(q.trim()), 200); return () => clearTimeout(id); }, [q]);
   const search = useGet<Hit[]>(["search", debounced], debounced ? `/dashboard/search?q=${encodeURIComponent(debounced)}` : null);
 
+  const smart = useQuickPreview(q);
+  const { commit } = useQuickCommit();
   const go = (href: string) => { onClose(); router.push(href); };
   const quick = async (kind: "task" | "note", title: string) => {
     try {
@@ -67,8 +70,16 @@ function Palette({ onClose }: { onClose: () => void }) {
   const items: Item[] = React.useMemo(() => {
     const needle = q.trim().toLowerCase();
     const out: Item[] = [];
+    const sp = needle.length >= 2 ? smart.data : undefined;
+    if (sp) {
+      const m = QUICK_META[sp.kind];
+      out.push({ id: "qs", group: "Быстро", label: sp.summary, hint: m.label, icon: m.icon,
+        run: async () => { const text = q.trim(); const r = await commit(text); if (r) { onClose(); if (r.kind === "note" && r.id) router.push(`/notes/${r.id}`); } } });
+    }
+    if (needle && sp?.kind !== "task") {
+      out.push({ id: "qt", group: "Быстро", label: `Создать задачу «${q.trim()}»`, hint: sp ? undefined : "Enter", icon: Plus, run: () => quick("task", q.trim()) });
+    }
     if (needle) {
-      out.push({ id: "qt", group: "Быстро", label: `Создать задачу «${q.trim()}»`, hint: "Enter", icon: Plus, run: () => quick("task", q.trim()) });
       out.push({ id: "qn", group: "Быстро", label: `Создать заметку «${q.trim()}»`, icon: StickyNote, run: () => quick("note", q.trim()) });
     }
     for (const h of search.data ?? []) {
@@ -87,9 +98,9 @@ function Palette({ onClose }: { onClose: () => void }) {
     }
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [q, search.data]);
+  }, [q, search.data, smart.data]);
 
-  React.useEffect(() => setActive(0), [q, search.data]);
+  React.useEffect(() => setActive(0), [q, search.data, smart.data]);
   React.useEffect(() => {
     listRef.current?.querySelector<HTMLElement>(`[data-idx="${active}"]`)?.scrollIntoView({ block: "nearest" });
   }, [active]);
@@ -111,7 +122,7 @@ function Palette({ onClose }: { onClose: () => void }) {
           <div className="animate-pop">
             <div className="flex items-center gap-3 border-b border-border px-4">
               <Search className="size-4 text-muted" />
-              <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Найти задачу, заметку, цель… или ввести команду"
+              <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Найти… или написать: «кофе 1500», «завтра в 10 спортзал»"
                 aria-label="Поиск и команды" className="h-14 flex-1 bg-transparent text-[15px] outline-none placeholder:text-faint focus-visible:outline-none" />
               <Kbd>Esc</Kbd>
             </div>

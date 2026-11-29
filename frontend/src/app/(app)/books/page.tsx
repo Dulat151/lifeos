@@ -1,5 +1,5 @@
 "use client";
-import { BookOpen, Pencil, Plus, Quote, Star, Trash2 } from "lucide-react";
+import { BookOpen, Loader2, Pencil, Plus, Quote, Search, Sparkles, Star, Trash2 } from "lucide-react";
 import * as React from "react";
 import { BarsChart } from "@/components/charts";
 import { EntityDialog, type FieldDef } from "@/components/entity";
@@ -43,7 +43,7 @@ export default function BooksPage() {
         {(list) => (
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{list.map((b) => (
             <Card key={b.id} className="flex cursor-pointer gap-3 p-3 hover:border-accent/50" onClick={() => setOpen(b)}>
-              <div className="grid h-24 w-16 shrink-0 place-items-center overflow-hidden rounded-md bg-surface-2">{b.cover_url ? <img src={b.cover_url} alt="" className="size-full object-cover" /> : <BookOpen className="size-6 text-muted" />}</div>
+              <Cover url={b.cover_url} className="h-24 w-16 rounded-md" iconClass="size-6" />
               <div className="min-w-0 flex-1">
                 <div className="truncate font-medium">{b.title}</div><div className="truncate text-xs text-muted">{b.author}</div>
                 <div className="my-2 flex items-center gap-1.5"><Badge tone={b.status === "completed" ? "success" : b.status === "reading" ? "accent" : "neutral"}>{ST[b.status]}</Badge>
@@ -53,7 +53,7 @@ export default function BooksPage() {
             </Card>))}</div>
         )}
       </QueryState>
-      <EntityDialog open={creating} onOpenChange={setCreating} title="Новая книга" fields={FIELDS} endpoint="/books" invalidate={[["books"]]} />
+      <AddBookDialog open={creating} onOpenChange={setCreating} />
       {open && <BookDialog book={open} onClose={() => setOpen(null)} />}
     </div>
   );
@@ -105,5 +105,64 @@ function BookDialog({ book, onClose }: { book: Book; onClose: () => void }) {
       <EntityDialog open={editing} onOpenChange={setEditing} title="Изменить книгу" fields={FIELDS} endpoint="/books" initial={{ ...b, rating: b.rating ? String(b.rating) : "" } as unknown as Record<string, unknown> & { id: string }} invalidate={[["books"]]} />
       <ConfirmDialog open={confirm} onOpenChange={setConfirm} title="Удалить книгу?" onConfirm={() => remove.mutate()} loading={remove.isPending} />
     </Dialog>
+  );
+}
+
+type Found = { title: string; author: string; total_pages: number | null; cover_url: string | null; description: string; isbn: string | null; source: string };
+const SRC: Record<string, string> = { google: "Google Books", openlibrary: "Open Library", ai: "подсказка ИИ" };
+
+/** Type a title, author or ISBN and pick the book: cover, author, pages and description are filled in automatically. */
+function AddBookDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (v: boolean) => void }) {
+  const [q, setQ] = React.useState("");
+  const [term, setTerm] = React.useState("");
+  const [status, setStatus] = React.useState("want_to_read");
+  const [manual, setManual] = React.useState<Record<string, unknown> | null>(null);
+  React.useEffect(() => { const t = setTimeout(() => setTerm(q.trim()), 450); return () => clearTimeout(t); }, [q]);
+  React.useEffect(() => { if (!open) { setQ(""); setTerm(""); } }, [open]);
+  const res = useGet<Found[]>(["books", "lookup", term], term.length >= 2 ? `/books/lookup?q=${encodeURIComponent(term)}` : null);
+  const add = useMut((b: Found) => post("/books", { title: b.title, author: b.author, total_pages: b.total_pages, cover_url: b.cover_url, description: b.description, status }),
+    { invalidate: [["books"]], success: "Книга добавлена", onSuccess: () => onOpenChange(false) });
+  const searching = res.isFetching || (q.trim() !== term && q.trim().length >= 2);
+  return (
+    <>
+      <Dialog open={open} onOpenChange={onOpenChange} title="Добавить книгу" description="Введите название, автора или ISBN, остальное заполнится само">
+        <div className="mb-3 flex gap-2">
+          <div className="relative flex-1"><Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" />
+            <Input autoFocus className="pl-9" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Например: Мастер и Маргарита" /></div>
+          <Select className="w-40" value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Статус">{Object.entries(ST).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select>
+        </div>
+        <div className="max-h-[52vh] space-y-1.5 overflow-y-auto">
+          {searching && <div className="flex items-center gap-2 p-3 text-sm text-muted"><Loader2 className="size-4 animate-spin" />Ищу книгу…</div>}
+          {!searching && res.data?.map((b, i) => (
+            <button key={i} type="button" disabled={add.isPending} onClick={() => add.mutate(b)}
+              className="flex w-full items-center gap-3 rounded-lg border border-transparent p-2 text-left hover:border-accent/40 hover:bg-surface-2 disabled:opacity-60">
+              <Cover url={b.cover_url} className="h-16 w-11 rounded" iconClass="size-4" />
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-sm font-medium">{b.title}</div>
+                <div className="truncate text-xs text-muted">{[b.author, b.total_pages && `${b.total_pages} стр.`].filter(Boolean).join(" · ")}</div>
+                <div className="mt-0.5 flex items-center gap-1 text-[11px] text-faint">{b.source === "ai" && <Sparkles className="size-3" />}{SRC[b.source]}</div>
+              </div>
+              <Plus className="size-4 shrink-0 text-muted" />
+            </button>))}
+          {!searching && term.length >= 2 && res.data?.length === 0 && <p className="p-3 text-sm text-muted">Ничего не нашлось. Добавьте вручную.</p>}
+          {res.error && <p className="p-3 text-sm text-danger">{res.error.message}</p>}
+        </div>
+        <div className="mt-3 flex justify-end"><Button variant="ghost" size="sm" onClick={() => { setManual({ title: q.trim(), status }); onOpenChange(false); }}><Pencil />Заполнить вручную</Button></div>
+      </Dialog>
+      <EntityDialog open={!!manual} onOpenChange={(v) => !v && setManual(null)} title="Новая книга" fields={FIELDS} endpoint="/books" initial={manual ?? undefined} invalidate={[["books"]]} />
+    </>
+  );
+}
+
+/** Book cover with an icon underneath: shows the icon while the image loads, or if the cover host is slow/down. */
+function Cover({ url, className, iconClass }: { url: string | null; className: string; iconClass: string }) {
+  const [ok, setOk] = React.useState(false);
+  const [failed, setFailed] = React.useState(false);
+  return (
+    <div className={`relative grid shrink-0 place-items-center overflow-hidden bg-surface-2 ${className}`}>
+      {!ok && <BookOpen className={`${iconClass} text-muted`} />}
+      {url && !failed && <img src={url} alt="" loading="lazy" onLoad={() => setOk(true)} onError={() => setFailed(true)}
+        className={`absolute inset-0 size-full object-cover transition-opacity ${ok ? "opacity-100" : "opacity-0"}`} />}
+    </div>
   );
 }

@@ -110,6 +110,11 @@ def _recommendations(db, user, ctx: dict) -> list[dict]:
 
 @dashboard.get("")
 def get_dashboard(db: DB, user: CurrentUser):
+    from app.services.habits_auto import sync_habits
+    from app.services.tasks_auto import rollover
+
+    sync_habits(db, user)
+    rollover(db, user)
     from app.api.v1.goals import goal_read
     from app.api.v1.habits import _read as habit_read
     from app.api.v1.learning import learning_dashboard

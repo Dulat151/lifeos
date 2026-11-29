@@ -517,9 +517,12 @@ def telegram_disconnect(db: DB, user: CurrentUser):
     return Response(status_code=204)
 
 
-TG_HELP = ("Я бот LIFE OS.\n\n"
-           "• Просто напишите текст — создам задачу\n"
-           "• /note текст — создам заметку\n"
+TG_HELP = ("Я бот LIFE OS. Пишите как обычно — я сам пойму, что это:\n\n"
+           "• «завтра в 15 позвонить врачу» — задача с напоминанием\n"
+           "• «кофе 1500», «такси 2000 вчера» — расход с категорией\n"
+           "• «зарплата 300000» — доход\n"
+           "• «книга Мастер и Маргарита» — книга с обложкой и страницами\n"
+           "• «заметка …» или /note … — заметка\n"
            "• /today — задачи на сегодня\n"
            "• /help — эта справка\n\n"
            "Сюда же приходят напоминания, если выбрать канал «Telegram».")
@@ -583,14 +586,10 @@ def _telegram_handle(db, msg: dict, chat_id: str, text: str) -> str | None:
         if not tasks:
             return "На сегодня задач нет 🎉"
         return "Задачи на сегодня:\n" + "\n".join(f"• {t.title}" for t in tasks)
-    if text.startswith("/note"):
-        body = text[5:].strip()
-        if not body:
-            return "Напишите текст после /note"
-        title = body.splitlines()[0][:120]
-        db.add(Note(user_id=user.id, title=title, content=body, category="telegram"))
-        return f"📝 Заметка сохранена: {title}"
-    if text.startswith("/"):
+    if text.strip() in ("/note", "/book"):
+        return "Напишите текст после команды, например: /book Атомные привычки"
+    if text.startswith("/") and not text.startswith(("/note", "/book")):
         return TG_HELP
-    db.add(Task(user_id=user.id, title=text[:300], category="telegram"))
-    return f"✅ Задача добавлена: {text[:300]}"
+    from app.services import quick_add as qa
+
+    return qa.summary(qa.apply(db, user, qa.parse(text, user)))

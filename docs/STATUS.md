@@ -71,3 +71,25 @@ Connectors: Google Tasks, Google Drive, Todoist, Microsoft To Do + Outlook, Noti
 Google Calendar was tested with mocked Google API responses only (needs OAuth credentials to test live).
 New screens are in Russian; Kazakh/English cover navigation and common UI only. Drag-and-drop in the calendar
 moves events by hour slots (no resize). Recurring tasks are not shown as calendar occurrences.
+
+
+## Update 2026-11-29: automation and AI reliability
+
+- **AI errors fixed.** Causes found live: Gemini returns 503 "high demand" on `gemini-flash-latest` most of the time,
+  the single fallback was often overloaded too, one fallback id (`gemini-2.5-flash-lite`) is retired for new keys, and
+  the Next.js proxy cut any request longer than 30 s. Now: a chain of models
+  (`GEMINI_MODEL` → 2.5-flash → flash-lite-latest → 3.5-flash-lite → 3.1-flash-lite) within a 90 s budget, proxy timeout
+  120 s, empty history turns skipped, friendly Russian errors, "Повторить" button that keeps the typed question.
+- **Smart quick add** (`POST /api/v1/quick-add`, dashboard input, ⌘K, Telegram bot): one phrase → task with date/time
+  and reminder, expense/income with guessed category, book, or note. Rule based, works without AI.
+- **Books**: search by title/author/ISBN (Google Books → Open Library → AI suggestion), one click fills author, pages,
+  cover, description. Open Library covers are served via archive.org, which is sometimes very slow — an icon is shown
+  until the cover loads.
+- **Automatic habits** (`habits.auto_source`, migration 0005): checked from reading, workouts/Strava, focus, learning,
+  flashcards, journal, GitHub, sleep/water/walking. A manual check-in always wins.
+- **Overdue date-only tasks move to today** (setting "Переносить невыполненные задачи на сегодня", on by default);
+  tasks with a time are left alone.
+
+Verified: backend 81 tests (9 new), alembic check, frontend typecheck + unit tests, Docker build, and in Chrome against
+the local stack: quick add task/expense, book search and add, auto habit from a reading session, AI chat answering after
+the primary model timed out.

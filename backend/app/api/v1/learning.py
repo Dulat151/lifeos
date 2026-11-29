@@ -1,8 +1,10 @@
 """Learning center (subjects, courses, lessons, resources, study sessions), flashcards, books."""
 import uuid
 from datetime import timedelta
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Query, Response
+from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select
 
 from app.api.crud import crud_router
@@ -298,6 +300,49 @@ def book_stats(db: DB, user: CurrentUser, year: int | None = None):
             "yearly_goal": user.settings.reading_goal_yearly, "monthly": monthly,
             "by_status": {st: sum(b.status == st for b in allb)
                           for st in ("want_to_read", "reading", "paused", "completed")}}
+
+
+@books.get("/lookup")
+def lookup_books(user: CurrentUser, q: str = Query(..., min_length=2, max_length=200)):
+    """Search public catalogues so the user only picks a book instead of typing title/author/pages/cover."""
+    from app.core.ratelimit import check_limit
+    from app.services.books_lookup import lookup
+
+    check_limit(f"rl:books-lookup:{user.id}", 60)
+    return lookup(q)
+
+
+class BookQuickIn(BaseModel):
+    query: Annotated[str, Field(min_length=1, max_length=300)]
+    status: Literal["want_to_read", "reading", "paused", "completed"] = "want_to_read"
+
+
+def quick_add_book(db, user, query: str, status: str = "want_to_read") -> tuple[Book, bool]:
+    """Find the book in catalogues and create it with all details. Returns (book, created)."""
+    from app.services.books_lookup import lookup
+
+    try:
+        found = lookup(query, limit=1)
+    except Exception:  # noqa: BLE001 - catalogues are best effort; never block adding a book
+        found = []
+    data = found[0] if found else {"title": query.strip()[:300], "author": ""}
+    existing = db.scalar(select(Book).where(Book.user_id == user.id, Book.deleted_at.is_(None),
+                                            func.lower(Book.title) == data["title"].lower()))
+    if existing:
+        return existing, False
+    payload = BookCreate(**{k: v for k, v in data.items() if k in BookCreate.model_fields}, status=status)
+    b = Book(**payload.model_dump(), user_id=user.id)
+    db.add(b)
+    db.flush()
+    _book_status_side_effects(db, user, b, {})
+    return b, True
+
+
+@books.post("/quick", status_code=201)
+def quick_book(payload: BookQuickIn, db: DB, user: CurrentUser):
+    b, created = quick_add_book(db, user, payload.query, payload.status)
+    db.commit()
+    return {"book": _book_read(b), "created": created}
 
 
 @books.get("", response_model=list[BookRead])

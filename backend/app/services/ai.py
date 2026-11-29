@@ -6,6 +6,7 @@ Context sent to the model is limited to modules the user allowed in settings.ai_
 """
 import json
 import logging
+import time
 from dataclasses import dataclass, field
 from datetime import timedelta
 
@@ -105,7 +106,7 @@ def build_context(db, user) -> dict:
                             Goal.user_id == user.id, Goal.deleted_at.is_(None), Goal.status == "active").limit(20))]
     if allow.get("tasks"):
         ctx["open_tasks"] = [{"title": t.title, "priority": t.priority, "status": t.status,
-                              "due_at": t.due_at.isoformat() if t.due_at else None} for t in db.scalars(
+                              "due_at": t.due_at.astimezone(user_tz(user)).isoformat() if t.due_at else None} for t in db.scalars(
             select(Task).where(Task.user_id == user.id, Task.deleted_at.is_(None), Task.is_template.is_(False),
                                Task.status.notin_(("done", "cancelled"))).order_by(Task.due_at.asc().nulls_last())
             .limit(40))]
@@ -149,12 +150,12 @@ def build_context(db, user) -> dict:
 
 
 class Provider:
-    def complete(self, system: str, messages: list[dict]) -> LLMResult:  # pragma: no cover - interface
+    def complete(self, system: str, messages: list[dict], tools: bool = True) -> LLMResult:  # pragma: no cover
         raise NotImplementedError
 
 
 class AnthropicProvider(Provider):
-    def complete(self, system, messages):
+    def complete(self, system, messages, tools=True):
         if not settings.anthropic_api_key:
             raise AINotConfigured("ANTHROPIC_API_KEY не задан на сервере")
         import anthropic
@@ -162,7 +163,7 @@ class AnthropicProvider(Provider):
         client = anthropic.Anthropic(api_key=settings.anthropic_api_key, timeout=60)
         try:
             resp = client.messages.create(model=settings.anthropic_model, max_tokens=2000, system=system,
-                                          messages=messages, tools=TOOLS)
+                                          messages=messages, **({"tools": TOOLS} if tools else {}))
         except anthropic.APIError as e:
             raise AIProviderError(f"Ошибка провайдера AI: {getattr(e, 'message', str(e))}") from e
         text = "".join(b.text for b in resp.content if b.type == "text")
@@ -171,15 +172,15 @@ class AnthropicProvider(Provider):
 
 
 class OpenAIProvider(Provider):
-    def complete(self, system, messages):
+    def complete(self, system, messages, tools=True):
         if not settings.openai_api_key:
             raise AINotConfigured("OPENAI_API_KEY не задан на сервере")
-        tools = [{"type": "function", "function": {"name": t["name"], "description": t["description"],
-                                                   "parameters": t["input_schema"]}} for t in TOOLS]
+        fns = [{"type": "function", "function": {"name": t["name"], "description": t["description"],
+                                                 "parameters": t["input_schema"]}} for t in TOOLS] if tools else []
         try:
             r = httpx.post("https://api.openai.com/v1/chat/completions", timeout=60,
                            headers={"Authorization": f"Bearer {settings.openai_api_key}"},
-                           json={"model": settings.openai_model, "tools": tools,
+                           json={"model": settings.openai_model, **({"tools": fns} if fns else {}),
                                  "messages": [{"role": "system", "content": system}, *messages]})
             r.raise_for_status()
         except httpx.HTTPError as e:
@@ -210,47 +211,106 @@ class GeminiProvider(Provider):
     ENDPOINTS = ("https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
                  "https://aiplatform.googleapis.com/v1/publishers/google/models/{model}:generateContent")
 
-    FALLBACK_MODEL = "gemini-2.5-flash"
+    # Free-tier Gemini models are often overloaded (503) or rate-limited (429): walk this chain until one answers.
+    # Google retires model ids for new keys (e.g. gemini-2.5-flash-lite), so the "-latest" alias goes first.
+    FALLBACK_MODELS = ("gemini-2.5-flash", "gemini-flash-lite-latest", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite")
+    TRANSIENT = (408, 429, 500, 502, 503, 504)
+    BUDGET_SECONDS = 90  # whole request; the web proxy allows 120 s
 
-    def _post(self, model, body):
-        r = None
+    def _post(self, model, body, timeout):
+        """Generative Language API first; Vertex express only for keys that the first endpoint rejects.
+        If both refuse, the first answer wins (a 404 there means 'model retired', not 'bad key')."""
+        first = None
         for url in self.ENDPOINTS:
-            try:
-                r = httpx.post(url.format(model=model), json=body, timeout=60,
-                               headers={"x-goog-api-key": settings.gemini_api_key})
-            except httpx.HTTPError as e:
-                raise AIProviderError(f"Ошибка провайдера AI: {e}") from e
+            r = httpx.post(url.format(model=model), json=body, timeout=timeout,
+                           headers={"x-goog-api-key": settings.gemini_api_key})
             key_rejected = r.status_code in (401, 403, 404) or (r.status_code == 400 and "API_KEY" in r.text)
             if not key_rejected:
-                break
-        return r
+                return r
+            first = first or r
+        return first if first.status_code == 404 else r
 
-    def complete(self, system, messages):
+    @staticmethod
+    def _error_text(r) -> str:
+        try:
+            return r.json().get("error", {}).get("message", "")
+        except ValueError:
+            return r.text[:200]
+
+    def complete(self, system, messages, tools=True):
         if not settings.gemini_api_key:
             raise AINotConfigured("GEMINI_API_KEY не задан на сервере")
+        # Gemini rejects empty parts and two turns of the same role in a row: clean the history first
+        contents: list[dict] = []
+        for m in messages:
+            if not (m.get("content") or "").strip():
+                continue
+            role = "model" if m["role"] == "assistant" else "user"
+            if contents and contents[-1]["role"] == role:
+                contents[-1]["parts"][0]["text"] += "\n\n" + m["content"]
+            else:
+                contents.append({"role": role, "parts": [{"text": m["content"]}]})
+        while contents and contents[0]["role"] != "user":
+            contents.pop(0)
         body = {
             "systemInstruction": {"parts": [{"text": system}]},
-            "contents": [{"role": "model" if m["role"] == "assistant" else "user", "parts": [{"text": m["content"]}]}
-                         for m in messages],
+            "contents": contents,
             "tools": [{"functionDeclarations": [{"name": t["name"], "description": t["description"],
                                                  "parameters": _gemini_schema(t["input_schema"])} for t in TOOLS]}],
-            "generationConfig": {"maxOutputTokens": 4000},
+            "generationConfig": {"maxOutputTokens": 8192},
         }
-        r = self._post(settings.gemini_model, body)
-        # overloaded / rate-limited: retry once on a stable fallback model
-        if r.status_code in (429, 500, 503) and settings.gemini_model != self.FALLBACK_MODEL:
-            r = self._post(self.FALLBACK_MODEL, body)
-        if r.status_code != 200:
+        if not tools:
+            body.pop("tools")
+        if tools:
+            models = list(dict.fromkeys((settings.gemini_model, *self.FALLBACK_MODELS)))
+            deadline = time.monotonic() + self.BUDGET_SECONDS
+        else:  # short one-shot helpers (book lookup, quick add): fast lite models, small budget
+            models = ["gemini-flash-lite-latest", "gemini-2.5-flash", "gemini-3.5-flash-lite"]
+            deadline = time.monotonic() + 30
+        last = ""
+        for i, model in enumerate(models):
+            left = deadline - time.monotonic()
+            if left < 5:
+                break
+            # leave time for the fallbacks: the first models get a share, the last one gets the rest
+            timeout = left if i == len(models) - 1 else min(20.0, max(10.0, left / 2))
             try:
-                msg = r.json().get("error", {}).get("message", "")
-            except ValueError:
-                msg = r.text[:200]
-            raise AIProviderError(f"Ошибка Gemini ({r.status_code}): {msg}")
-        data = r.json()
+                r = self._post(model, body, timeout)
+            except httpx.TimeoutException:
+                last = "timeout"
+                log.warning("gemini %s timed out", model)
+                continue
+            except httpx.HTTPError as e:
+                last = "network"
+                log.warning("gemini %s network error: %s", model, e)
+                continue
+            if r.status_code == 404:  # model not available for this key: try the next one
+                last = f"404 {self._error_text(r)}"
+                continue
+            if r.status_code in self.TRANSIENT:
+                last = str(r.status_code)
+                log.warning("gemini %s -> %s %s", model, r.status_code, self._error_text(r)[:120])
+                continue
+            if r.status_code != 200:
+                raise AIProviderError(f"Ошибка Gemini ({r.status_code}): {self._error_text(r)}")
+            result = self._parse(r.json())
+            if result.text.strip() or result.tool_calls:
+                return result
+            last = "empty"
+        if last == "429":
+            raise AIProviderError("Лимит бесплатных запросов к Gemini исчерпан. Подождите минуту и повторите.")
+        if last == "empty":
+            raise AIProviderError("ИИ вернул пустой ответ. Попробуйте переформулировать вопрос.")
+        raise AIProviderError("Серверы Gemini сейчас перегружены. Подождите немного и нажмите «Повторить».")
+
+    @staticmethod
+    def _parse(data: dict) -> LLMResult:
         cands = data.get("candidates") or []
         if not cands:
-            reason = (data.get("promptFeedback") or {}).get("blockReason", "пустой ответ")
-            raise AIProviderError(f"Gemini не ответил: {reason}")
+            reason = (data.get("promptFeedback") or {}).get("blockReason")
+            if reason:
+                raise AIProviderError(f"Gemini отклонил запрос: {reason}")
+            return LLMResult(text="")
         parts = (cands[0].get("content") or {}).get("parts") or []
         text = "".join(p.get("text", "") for p in parts if not p.get("thought"))
         calls = [{"name": p["functionCall"]["name"], "arguments": p["functionCall"].get("args") or {}}
@@ -278,3 +338,25 @@ def get_provider() -> Provider:
 
 def is_configured() -> bool:
     return bool(getattr(settings, PROVIDERS[provider_name()][1]))
+
+
+def ask_json(prompt: str):
+    """One-shot question that must be answered with JSON (no tools). Returns parsed JSON or None."""
+    if not is_configured():
+        return None
+    res = get_provider().complete("Отвечай только валидным JSON без пояснений и без markdown.",
+                                  [{"role": "user", "content": prompt}], tools=False)
+    text = res.text.strip()
+    if text.startswith("```"):
+        text = text.strip("`").removeprefix("json").strip()
+    try:
+        return json.loads(text)
+    except ValueError:
+        start, end = min((i for i in (text.find("{"), text.find("[")) if i >= 0), default=-1), max(
+            text.rfind("}"), text.rfind("]"))
+        if start >= 0 and end > start:
+            try:
+                return json.loads(text[start:end + 1])
+            except ValueError:
+                return None
+    return None

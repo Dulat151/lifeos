@@ -58,6 +58,9 @@ def _sync_reminder(db, user, h: Habit):
 
 @router.get("", response_model=list[HabitRead])
 def list_habits(db: DB, user: CurrentUser, active: bool | None = None, category: str | None = None):
+    from app.services.habits_auto import sync_habits
+
+    sync_habits(db, user)
     stmt = select(Habit).where(Habit.user_id == user.id, Habit.deleted_at.is_(None))
     if active is not None:
         stmt = stmt.where(Habit.is_active.is_(active))
@@ -88,6 +91,13 @@ def _validate(data):
         raise HTTPException(422, "Дата окончания раньше даты начала")
     if data.get("frequency") == "selected_days" and not (data.get("schedule") or {}).get("weekdays"):
         raise HTTPException(422, "Выберите дни недели")
+
+
+@router.get("/auto-sources")
+def auto_sources(user: CurrentUser):
+    from app.services.habits_auto import SOURCES
+
+    return [{"value": k, "label": v} for k, v in SOURCES.items()]
 
 
 @router.get("/{habit_id}", response_model=HabitRead)
@@ -143,6 +153,8 @@ def check(habit_id: uuid.UUID, payload: HabitCheckIn, db: DB, user: CurrentUser)
             lg.value, lg.status = value, "done"
         if payload.note:
             lg.note = payload.note
+        elif lg.note == "auto":  # the user took over an automatic check-in: it must not be recomputed any more
+            lg.note = ""
     target = 1 if h.kind == "boolean" else h.target
     db.flush()
     key = f"habit_check:{h.id}:{d.isoformat()}"

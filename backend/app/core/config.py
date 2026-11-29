@@ -54,6 +54,7 @@ class Settings(BaseSettings):
     openai_model: str = "gpt-4o-mini"
     gemini_api_key: str = ""
     gemini_model: str = "gemini-flash-latest"
+    google_books_api_key: str = ""  # optional: the keyless Google Books quota is shared and often exhausted
 
     # Google OAuth / Calendar
     google_client_id: str = ""

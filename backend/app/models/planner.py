@@ -160,6 +160,9 @@ class Habit(UUIDPk, Timestamps, SoftDelete, Owned, Base):
     start_date: Mapped[date] = mapped_column(Date)
     end_date: Mapped[date | None] = mapped_column(Date)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    # checked automatically from app data: reading | workout | focus | learning | flashcards | journal | github |
+    # sleep | water | walking (see services/habits_auto.py)
+    auto_source: Mapped[str | None] = mapped_column(String(20))
     goal_id: Mapped[uuid.UUID | None] = fk("goals.id")
 
 

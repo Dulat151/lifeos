@@ -187,6 +187,8 @@ function CalendarPrefs({ s }: { s: Settings }) {
       <Field label="Первый день недели"><Select value={s.week_start} onChange={(e) => upd.mutate({ week_start: Number(e.target.value) })}><option value={1}>Понедельник</option><option value={0}>Воскресенье</option></Select></Field>
       <Field label="Вид по умолчанию"><Select value={prefs.calendar_view ?? "week"} onChange={(e) => upd.mutate({ preferences: { calendar_view: e.target.value as "week" } })}>
         <option value="month">Месяц</option><option value="week">Неделя</option><option value="day">День</option><option value="agenda">Повестка</option></Select></Field>
+      <div className="sm:col-span-2"><Switch checked={prefs.auto_rollover !== false} onCheckedChange={(v) => upd.mutate({ preferences: { auto_rollover: v } })} label="Переносить невыполненные задачи на сегодня"
+        description="Просроченные задачи без конкретного времени сами переезжают на сегодня. Встречи со временем остаются как есть." /></div>
       <p className="text-xs text-muted sm:col-span-2">Синхронизация с Google Calendar и Apple iCloud — в разделе «Интеграции».</p>
     </CardBody></Card>
   );

@@ -48,6 +48,7 @@ export default function HabitsPage() {
                         {h.kind !== "boolean" && <span>{h.today_value}/{h.target} {h.unit}</span>}
                         {!h.scheduled_today && <span>сегодня не запланирована</span>}
                         {h.today_status === "skipped" && <Badge tone="warning">пропуск</Badge>}
+                        {h.auto_source && <Badge tone="accent" title={`Отмечается автоматически: ${AUTO[h.auto_source] ?? h.auto_source}`}>авто · {AUTO[h.auto_source] ?? h.auto_source}</Badge>}
                       </div>
                     </button>
                     {h.kind !== "boolean" && h.scheduled_today && <NumericInput h={h} onAdd={(v) => check.mutate({ h, value: v })} />}
@@ -130,13 +131,23 @@ function HistoryEditor({ habit, days }: { habit: Habit; days: { date: string; st
   );
 }
 
+const AUTO: Record<string, string> = { reading: "Чтение книг", workout: "Тренировки (и Strava)", focus: "Фокус-таймер", learning: "Обучение", flashcards: "Повторение карточек",
+  journal: "Запись в дневнике", github: "Коммиты в GitHub", sleep: "Сон (Здоровье)", water: "Вода (Здоровье)", walking: "Шаги / ходьба (Здоровье)" };
+const AUTO_HINT: Record<string, string> = { reading: "Считаются страницы из записей чтения (для типа «Длительность» — минуты)", workout: "Считаются тренировки (для «Длительности» — минуты)",
+  focus: "Минуты фокуса для «Длительности», иначе — любая фокус-сессия", learning: "Минуты учебных сессий", flashcards: "Число повторённых карточек",
+  journal: "Любая запись в дневнике за день", github: "Число коммитов за день (нужно подключить GitHub)", sleep: "Часы сна из раздела «Здоровье»", water: "Стаканы воды из «Здоровья»", walking: "Шаги из «Здоровья»" };
+const AUTO_GUESS: [RegExp, string][] = [[/чита|чтени|книг/i, "reading"], [/спорт|трениров|зал|бег|фитнес/i, "workout"], [/фокус|помодоро|глубок/i, "focus"],
+  [/учи|учёб|учеб|курс|англ/i, "learning"], [/карточ|слова/i, "flashcards"], [/дневник|рефлекс/i, "journal"], [/код|коммит|github|программ/i, "github"],
+  [/сон|спать/i, "sleep"], [/вод/i, "water"], [/шаг|ходьб|прогул/i, "walking"]];
+const guessAuto = (title: string) => AUTO_GUESS.find(([re]) => re.test(title))?.[1];
+
 function HabitDialog({ habit, onClose }: { habit: Habit | null; onClose: () => void }) {
   const goals = useGet<Goal[]>(["goals", "active"], "/goals?status=active");
   const [f, setF] = React.useState({
     title: habit?.title ?? "", description: habit?.description ?? "", category: habit?.category ?? "", color: habit?.color ?? "#22c55e",
     icon: habit?.icon ?? "check", kind: habit?.kind ?? "boolean", frequency: habit?.frequency ?? "daily", target: String(habit?.target ?? 1),
     unit: habit?.unit ?? "", allow_multiple_per_day: habit?.allow_multiple_per_day ?? false, reminder_time: habit?.reminder_time ?? "",
-    start_date: habit?.start_date ?? isoDate(), end_date: habit?.end_date ?? "", is_active: habit?.is_active ?? true, goal_id: habit?.goal_id ?? "",
+    start_date: habit?.start_date ?? isoDate(), end_date: habit?.end_date ?? "", is_active: habit?.is_active ?? true, goal_id: habit?.goal_id ?? "", auto_source: habit?.auto_source ?? "",
     weekdays: habit?.schedule.weekdays ?? [0, 1, 2, 3, 4], times: String(habit?.schedule.times_per_period ?? 3), interval: String(habit?.schedule.interval_days ?? 2),
   });
   const [err, setErr] = React.useState("");
@@ -155,7 +166,7 @@ function HabitDialog({ habit, onClose }: { habit: Habit | null; onClose: () => v
       : f.frequency === "custom" ? { interval_days: Number(f.interval) || 1 } : {};
     save.mutate({ title: f.title.trim(), description: f.description, category: f.category || null, color: f.color, icon: f.icon, kind: f.kind, frequency: f.frequency, schedule,
       target: f.kind === "boolean" ? 1 : Number(f.target), unit: f.unit || null, allow_multiple_per_day: f.allow_multiple_per_day, reminder_time: f.reminder_time || null,
-      start_date: f.start_date, end_date: f.end_date || null, is_active: f.is_active, goal_id: f.goal_id || null });
+      start_date: f.start_date, end_date: f.end_date || null, is_active: f.is_active, goal_id: f.goal_id || null, auto_source: f.auto_source || null });
   };
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()} title={habit ? "Изменить привычку" : "Новая привычка"} wide>
@@ -171,6 +182,10 @@ function HabitDialog({ habit, onClose }: { habit: Habit | null; onClose: () => v
         {f.kind !== "boolean" && <><Field label="Цель за день"><Input type="number" min={0} step="any" value={f.target} onChange={set("target")} /></Field>
           <Field label="Единица"><Input value={f.unit} onChange={set("unit")} placeholder={f.kind === "duration" ? "мин" : "стаканов, шагов…"} /></Field>
           <div className="sm:col-span-2"><Switch checked={f.allow_multiple_per_day} onCheckedChange={(v) => setF((x) => ({ ...x, allow_multiple_per_day: v }))} label="Суммировать несколько отметок за день" /></div></>}
+        <Field label="Отмечать автоматически" className="sm:col-span-2" hint={f.auto_source ? AUTO_HINT[f.auto_source] : "Привычка отметится сама, когда вы запишете это в LIFE OS"}>
+          <Select value={f.auto_source} onChange={set("auto_source")}><option value="">Нет, отмечаю сам</option>{Object.entries(AUTO).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</Select></Field>
+        {!f.auto_source && guessAuto(f.title) && <button type="button" className="-mt-1 text-left text-xs text-accent sm:col-span-2" onClick={() => setF((x) => ({ ...x, auto_source: guessAuto(x.title)! }))}>
+          Совет: отмечать автоматически по разделу «{AUTO[guessAuto(f.title)!]}»</button>}
         <Field label="Дата начала"><Input type="date" value={f.start_date} onChange={set("start_date")} /></Field>
         <Field label="Дата окончания"><Input type="date" value={f.end_date} onChange={set("end_date")} /></Field>
         <Field label="Время напоминания"><Input type="time" value={f.reminder_time} onChange={set("reminder_time")} /></Field>

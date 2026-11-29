@@ -283,7 +283,40 @@ def test_gemini_error_is_reported(monkeypatch):
     monkeypatch.setattr(settings, "gemini_api_key", "k")
     monkeypatch.setattr(ai_mod.httpx, "post", lambda url, **kw: httpx.Response(
         429, json={"error": {"message": "quota"}}, request=httpx.Request("POST", url)))
-    with pytest.raises(ai_mod.AIProviderError, match="429"):
+    with pytest.raises(ai_mod.AIProviderError, match="Лимит"):
+        ai_mod.get_provider().complete("s", [{"role": "user", "content": "x"}])
+
+
+def test_gemini_walks_model_chain_and_cleans_history(monkeypatch):
+    monkeypatch.setattr(settings, "ai_provider", "gemini")
+    monkeypatch.setattr(settings, "gemini_api_key", "k")
+    monkeypatch.setattr(settings, "gemini_model", "gemini-flash-latest")
+    seen = []
+
+    def fake_post(url, json=None, **kw):
+        seen.append((url.split("/models/")[1].split(":")[0], json))
+        req = httpx.Request("POST", url)
+        if "flash-lite" not in url:
+            if "2.5-flash:" in url:
+                raise httpx.ReadTimeout("slow", request=req)
+            return httpx.Response(503, json={"error": {"message": "high demand"}}, request=req)
+        return httpx.Response(200, request=req, json={"candidates": [{"content": {"parts": [{"text": "ok"}]}}]})
+
+    monkeypatch.setattr(ai_mod.httpx, "post", fake_post)
+    history = [{"role": "user", "content": "a"}, {"role": "assistant", "content": ""},
+               {"role": "user", "content": "b"}]
+    assert ai_mod.get_provider().complete("s", history).text == "ok"
+    assert [m for m, _ in seen] == ["gemini-flash-latest", "gemini-2.5-flash", "gemini-flash-lite-latest"]
+    contents = seen[-1][1]["contents"]
+    assert [c["role"] for c in contents] == ["user"] and contents[0]["parts"][0]["text"] == "a\n\nb"
+
+
+def test_gemini_all_overloaded_gives_friendly_error(monkeypatch):
+    monkeypatch.setattr(settings, "ai_provider", "gemini")
+    monkeypatch.setattr(settings, "gemini_api_key", "k")
+    monkeypatch.setattr(ai_mod.httpx, "post", lambda url, **kw: httpx.Response(
+        503, json={"error": {"message": "high demand"}}, request=httpx.Request("POST", url)))
+    with pytest.raises(ai_mod.AIProviderError, match="перегружены"):
         ai_mod.get_provider().complete("s", [{"role": "user", "content": "x"}])
 
 
