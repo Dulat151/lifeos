@@ -1,0 +1,7 @@
+# Keep Unix line endings so shell scripts and Python work inside Linux containers when cloned on Windows
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.ico binary
+*.woff2 binary
+*.zip binary
